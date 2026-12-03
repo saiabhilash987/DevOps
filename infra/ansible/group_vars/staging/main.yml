@@ -1,0 +1,9 @@
+---
+app_env: staging
+container_name: alzheimer-staging
+docker_image: ghcr.io/saiabhilash987/DevOps-alzheimer:latest
+api_port: 8081
+ui_port: 8501
+nginx_server_name: staging.alzheimer.local
+feature_clinical_risk_banner: "true"
+feature_ops_telemetry_panel: "true"

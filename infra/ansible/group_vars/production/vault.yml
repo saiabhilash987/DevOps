@@ -1,0 +1,6 @@
+---
+# Encrypt this file before committing real secrets using:
+#   ansible-vault encrypt infra/ansible/group_vars/production/vault.yml
+vault_registry_user: "ops-release-bot"
+vault_registry_token: "REPLACE_WITH_GHCR_TOKEN_BEFORE_ENCRYPT"
+vault_model_download_url: ""

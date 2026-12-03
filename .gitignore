@@ -1,11 +1,14 @@
 .venv/
 venv/
+code/venv/
+code/tf_gpu/
 __pycache__/
 *.py[cod]
 *.pyo
 *.pyd
 .ipynb_checkpoints/
 *.log
+*.db
 .DS_Store
 Thumbs.db
 .env
@@ -16,4 +19,11 @@ Thumbs.db
 *.tflite
 models/
 dataset/
-code/tf_gpu/
+reports/
+newman/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+zap_report.*
+infra/ansible/.vault_pass.txt

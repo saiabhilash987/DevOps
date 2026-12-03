@@ -1,0 +1,10 @@
+{
+  "recommendations": [
+    "SonarSource.sonarlint-vscode",
+    "ms-python.python",
+    "charliermarsh.ruff",
+    "ms-azuretools.vscode-docker",
+    "redhat.vscode-yaml",
+    "redhat.ansible"
+  ]
+}

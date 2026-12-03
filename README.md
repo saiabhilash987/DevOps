@@ -1,52 +1,76 @@
-# Alzheimer MRI Classification
+# Alzheimer MRI Classification — DevOps & MLOps Extension
 
-TensorFlow image-classification project for four Alzheimer MRI classes:
-`MildDemented`, `ModerateDemented`, `NonDemented`, and `VeryMildDemented`.
+TensorFlow (`EfficientNetB0`) deep-learning project for 4-class Alzheimer MRI classification (`MildDemented`, `ModerateDemented`, `NonDemented`, `VeryMildDemented`), extended into an end-to-end **DevOps & MLOps CI/CD platform** with a 3-role engineering workflow (**Developer**, **Tester**, **IT Ops**).
 
-## Project Layout
+## 3-Member Team & Role Ownership
 
-- `code/app.py` is the Streamlit demo app for classifying uploaded MRI scans.
-- `code/train.py` trains an EfficientNetB0 transfer-learning model.
-- `code/plot.py` loads the saved model and prints a classification report plus confusion matrix.
-- `dataset/train/` and `dataset/val/` contain the class-folder image dataset.
-- `models/` stores the exported Keras models.
+| Role | Responsibilities | Owned Paths (`.github/CODEOWNERS`) | Key Tools |
+| :--- | :--- | :--- | :--- |
+| **Developer** | Preprocessing, training pipeline, FastAPI inference API, Streamlit UI, feature toggles | `src/`, `code/`, `configs/`, `requirements*.txt` | Git, Python, TensorFlow, FastAPI, Streamlit, SonarLint |
+| **Tester** | Unit/API tests, coverage, static code quality gates, API/perf testing, DAST security, ML accuracy gate | `tests/`, `sonar-project.properties` | `pytest`, `ruff`, SonarQube, Postman + Newman, OWASP ZAP |
+| **IT Ops** | CI/CD pipelines, Docker containers, Nginx proxy, IaC config management, Vault secrets, Staging -> Prod approval | `.github/`, `infra/`, `pyproject.toml` | GitHub Actions, Docker Compose, GHCR, Nginx, Ansible + Vault |
 
-## Demo Images
+## Architecture & Pipeline Flow
 
-These are copied samples you can embed in docs or screenshots:
+1. **Developer** develops on `feat/*` with **SonarLint** in VS Code and opens a Pull Request to `main`.
+2. **CI (`ci-test-and-lint` + `ansible-iac-check`)** automatically runs `ruff`, `pytest --cov` (generating `coverage.xml`), **SonarQube** scan (when `SONAR_TOKEN` is set), and `ansible-playbook --syntax-check`.
+3. **Tester** reviews code + test reports and approves the PR.
+4. **CD Staging (`build-and-push-docker` + `staging-verify`)** builds the immutable **Docker** image, pushes to **GHCR**, deploys to **Staging**, runs **Newman** (Postman collection) and **OWASP ZAP** security scans, and uploads QA/security artifacts.
+5. **CD Production (`deploy-production`)** pauses at the GitHub Environment `production` gate until **IT Ops** manually approves release, then promotes the exact tested image.
 
-- MildDemented: `assets/demo/mild-demented.jpg`
-- ModerateDemented: `assets/demo/moderate-demented.jpg`
-- VeryMildDemented: `assets/demo/very-mild-demented.jpg`
-- NonDemented: `assets/demo/non-demented.jpg`
+## Quick Start (Local Development)
 
-![MildDemented](assets/demo/mild-demented.jpg)
-![ModerateDemented](assets/demo/moderate-demented.jpg)
-![VeryMildDemented](assets/demo/very-mild-demented.jpg)
-![NonDemented](assets/demo/non-demented.jpg)
-
-## Run
-
-Use the bundled virtual environment:
+### 1. Run FastAPI Inference Service + Streamlit UI locally
 
 ```powershell
-.venv\Scripts\python.exe -m streamlit run code\app.py
+# Terminal 1: FastAPI REST API (port 8000)
+$env:PYTHONPATH = "src"
+.\code\venv\Scripts\python.exe -m uvicorn alzheimer_ml.api:app --host 127.0.0.1 --port 8000
+
+# Terminal 2: Streamlit Studio UI (port 8501)
+.\code\venv\Scripts\python.exe -m streamlit run code\app.py
 ```
 
-To retrain the model:
+### 2. Run Automated Tests & Quality Gate
 
 ```powershell
-.venv\Scripts\python.exe code\train.py
+# Static lint + pytest unit & API tests + coverage XML
+.\code\venv\Scripts\python.exe -m ruff check src code tests
+.\code\venv\Scripts\python.exe -m pytest --cov --cov-report=xml --cov-report=term-missing
+
+# Evaluate real model on dataset/val/ and enforce accuracy gate
+$env:PYTHONPATH = "src"
+.\code\venv\Scripts\python.exe -m alzheimer_ml.evaluate
+.\code\venv\Scripts\python.exe tests\validate_model.py
 ```
 
-To evaluate the exported model:
+### 3. Run Full Staging + Production + Nginx Stack (Docker Compose)
 
 ```powershell
-.venv\Scripts\python.exe code\plot.py
+docker compose -f infra/docker-compose.yml up -d --build
 ```
 
-## Notes
+- **Staging API**: `http://127.0.0.1:8081/health` | **Staging UI**: `http://127.0.0.1:8501`
+- **Production API**: `http://127.0.0.1:8082/health` | **Production UI**: `http://127.0.0.1:8502`
+- **Nginx Reverse Proxy**: `http://127.0.0.1:8080` (routes `/` -> Prod UI, `/api/` -> Prod API, `/staging-api/` -> Staging API)
+- **Optional Local SonarQube**: `docker compose -f infra/docker-compose.yml --profile sonar up -d sonarqube` (`http://127.0.0.1:9000`)
 
-- The training script now resolves all paths from the project root, so it works from this Windows workspace without WSL-specific paths.
-- `plot.py` uses the saved model in `models/alzheimer_final_99.keras` by default.
-- The Streamlit app loads the final model from `models/alzheimer_final_99.keras` and can fall back to the class labels in the dataset if needed.
+### 4. Run Newman (Postman) & OWASP ZAP Against Staging
+
+```powershell
+.\infra\scripts\run_local_demo_checks.ps1 -Environment staging -RunZap
+```
+
+### 5. Ansible + Ansible Vault Usage (Linux / WSL)
+
+```bash
+# Encrypt sensitive variables
+ansible-vault encrypt infra/ansible/group_vars/staging/vault.yml
+
+# Dry-run check against Staging inventory
+ansible-playbook --check -i infra/ansible/inventory/hosts.ini infra/ansible/playbook.yml --tags staging --ask-vault-pass
+```
+
+## Evaluator Presentation Guide
+
+See [`docs/EVALUATOR_DEMO_GUIDE.md`](docs/EVALUATOR_DEMO_GUIDE.md) for the complete 10-minute 3-member demo script and pre-demo GitHub setup checklist.

@@ -1,0 +1,35 @@
+project:
+  name: "Alzheimer MRI Classification"
+  version: "1.0.0"
+
+data:
+  image_size: [224, 224]
+  batch_size: 32
+  train_dir: "dataset/train"
+  val_dir: "dataset/val"
+  class_labels:
+    - "MildDemented"
+    - "ModerateDemented"
+    - "NonDemented"
+    - "VeryMildDemented"
+
+training:
+  epochs_phase1: 15
+  epochs_phase2: 25
+  lr_phase1: 0.001
+  lr_phase2: 0.00001
+  mixed_precision: true
+
+model:
+  default_path: "models/alzheimer_final_99.keras"
+  checkpoint_path: "models/alzheimer_best_model.keras"
+
+quality_gate:
+  min_val_accuracy: 0.90
+  min_macro_f1: 0.88
+  max_inference_latency_ms: 2000
+  low_confidence_threshold: 0.60
+
+feature_flags:
+  clinical_risk_banner: true
+  ops_telemetry_panel: true

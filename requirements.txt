@@ -1,0 +1,10 @@
+fastapi>=0.115.0,<1.0.0
+numpy>=1.26.0,<3.0.0
+pillow>=10.0.0,<13.0.0
+python-multipart>=0.0.9,<1.0.0
+pyyaml>=6.0.1,<7.0.0
+scikit-learn>=1.5.0,<2.0.0
+matplotlib>=3.9.0,<4.0.0
+streamlit>=1.38.0,<2.0.0
+tensorflow>=2.18.0,<2.22.0
+uvicorn>=0.30.0,<1.0.0

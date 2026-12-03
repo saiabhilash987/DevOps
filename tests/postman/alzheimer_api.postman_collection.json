@@ -1,0 +1,149 @@
+{
+  "info": {
+    "name": "Alzheimer MRI MLOps API",
+    "_postman_id": "a91d2b6c-7f1e-4b92-8a4f-31a2c3d4e501",
+    "description": "Automated API and performance test suite for Alzheimer MRI FastAPI service (run via Postman Collection Runner or Newman).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Health Check",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test('Response time is below 400ms', function () {",
+              "    pm.expect(pm.response.responseTime).to.be.below(400);",
+              "});",
+              "pm.test('Health payload reports ok and model loaded', function () {",
+              "    const jsonData = pm.response.json();",
+              "    pm.expect(jsonData.status).to.eql('ok');",
+              "    pm.expect(jsonData.model_loaded).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/health",
+          "host": ["{{baseUrl}}"],
+          "path": ["health"]
+        }
+      }
+    },
+    {
+      "name": "Model Info",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test('Response time is below 400ms', function () {",
+              "    pm.expect(pm.response.responseTime).to.be.below(400);",
+              "});",
+              "pm.test('Model metadata exposes 4 Alzheimer classes', function () {",
+              "    const jsonData = pm.response.json();",
+              "    pm.expect(jsonData.classes).to.be.an('array').with.lengthOf(4);",
+              "    pm.expect(jsonData.input_size).to.eql([224, 224]);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/model/info",
+          "host": ["{{baseUrl}}"],
+          "path": ["model", "info"]
+        }
+      }
+    },
+    {
+      "name": "Predict Demo MRI",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test('Prediction response time is below 5000ms', function () {",
+              "    pm.expect(pm.response.responseTime).to.be.below(5000);",
+              "});",
+              "pm.test('Prediction JSON contains valid class and confidence', function () {",
+              "    const jsonData = pm.response.json();",
+              "    pm.expect(jsonData.predicted_class).to.be.a('string');",
+              "    pm.expect(jsonData.confidence).to.be.within(0, 1);",
+              "    pm.expect(jsonData.ranked_probabilities).to.be.an('array').with.lengthOf(4);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": "assets/demo/mild-demented.jpg"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{baseUrl}}/predict",
+          "host": ["{{baseUrl}}"],
+          "path": ["predict"]
+        }
+      }
+    },
+    {
+      "name": "Metrics Telemetry",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status code is 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "pm.test('Telemetry tracks at least one prediction', function () {",
+              "    const jsonData = pm.response.json();",
+              "    pm.expect(jsonData.total_predictions).to.be.at.least(1);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/metrics",
+          "host": ["{{baseUrl}}"],
+          "path": ["metrics"]
+        }
+      }
+    }
+  ]
+}

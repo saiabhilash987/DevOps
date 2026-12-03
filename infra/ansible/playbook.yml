@@ -1,0 +1,16 @@
+---
+- name: Configure and deploy Alzheimer MRI Staging environment
+  hosts: staging
+  become: true
+  tags: [staging]
+  roles:
+    - alzheimer_app
+    - nginx
+
+- name: Configure and deploy Alzheimer MRI Production environment
+  hosts: production
+  become: true
+  tags: [production]
+  roles:
+    - alzheimer_app
+    - nginx

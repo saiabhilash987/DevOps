@@ -1,0 +1,27 @@
+---
+- name: Ensure Nginx package is installed
+  ansible.builtin.apt:
+    name: nginx
+    state: present
+    update_cache: true
+  when: ansible_os_family == "Debian"
+
+- name: Deploy Alzheimer MRI Nginx virtual host config
+  ansible.builtin.template:
+    src: alzheimer.conf.j2
+    dest: /etc/nginx/sites-available/alzheimer.conf
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Enable Alzheimer MRI Nginx site
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/alzheimer.conf
+    dest: /etc/nginx/sites-enabled/alzheimer.conf
+    state: link
+  notify: Reload nginx
+
+- name: Ensure Nginx service is started and enabled
+  ansible.builtin.service:
+    name: nginx
+    state: started
+    enabled: true

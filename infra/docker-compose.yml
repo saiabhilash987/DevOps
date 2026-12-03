@@ -1,0 +1,72 @@
+services:
+  alzheimer-staging:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+    image: alzheimer-mri:staging
+    container_name: alzheimer-staging
+    environment:
+      APP_ENV: staging
+      MODEL_VERSION: 1.0.0-rc
+      MODEL_PATH: /app/models/alzheimer_final_99.keras
+      FEATURE_CLINICAL_RISK_BANNER: "true"
+      FEATURE_OPS_TELEMETRY_PANEL: "true"
+    ports:
+      - "8081:8000"
+      - "8501:8501"
+    volumes:
+      - ../models:/app/models:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+
+  alzheimer-prod:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+    image: alzheimer-mri:prod
+    container_name: alzheimer-prod
+    environment:
+      APP_ENV: production
+      MODEL_VERSION: 1.0.0
+      MODEL_PATH: /app/models/alzheimer_final_99.keras
+      FEATURE_CLINICAL_RISK_BANNER: "true"
+      FEATURE_OPS_TELEMETRY_PANEL: "true"
+    ports:
+      - "8082:8000"
+      - "8502:8501"
+    volumes:
+      - ../models:/app/models:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+
+  nginx-proxy:
+    image: nginx:1.27-alpine
+    container_name: alzheimer-nginx
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - alzheimer-staging
+      - alzheimer-prod
+    restart: unless-stopped
+
+  sonarqube:
+    image: sonarqube:lts-community
+    container_name: alzheimer-sonarqube
+    profiles: ["sonar"]
+    ports:
+      - "9000:9000"
+    environment:
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+    restart: unless-stopped

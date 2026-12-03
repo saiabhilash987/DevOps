@@ -1,10 +1,24 @@
 from __future__ import annotations
 
+import json
+import os
+import sys
 from pathlib import Path
-from typing import Iterable
 
-import numpy as np
-from PIL import Image
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+SRC_DIR = PROJECT_ROOT / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from alzheimer_ml.inference import (  # noqa: E402
+    DEFAULT_IMAGE_SIZE,
+    PredictionTracker,
+    get_feature_flag,
+    get_model_path,
+    load_model_and_labels,
+    load_params,
+    predict_image,
+)
 
 try:
     import streamlit as st
@@ -14,20 +28,6 @@ except ModuleNotFoundError as exc:  # pragma: no cover - UI dependency missing i
     ) from exc
 
 
-APP_ROOT = Path(__file__).resolve().parent
-PROJECT_ROOT = APP_ROOT.parent
-MODEL_PATH = PROJECT_ROOT / "models" / "alzheimer_final_99.keras"
-DATASET_ROOT = PROJECT_ROOT / "dataset" / "train"
-IMAGE_SIZE = (224, 224)
-
-CLASS_LABELS = [
-    "Mild Demented",
-    "Moderate Demented",
-    "Non Demented",
-    "Very Mild Demented",
-]
-
-
 st.set_page_config(
     page_title="Alzheimer MRI Classifier",
     page_icon="🧠",
@@ -35,54 +35,29 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+PARAMS = load_params()
+MODEL_PATH = get_model_path(PARAMS)
+IMAGE_SIZE = tuple(PARAMS.get("data", {}).get("image_size", list(DEFAULT_IMAGE_SIZE)))
+LOW_CONF_THRESHOLD = float(PARAMS.get("quality_gate", {}).get("low_confidence_threshold", 0.60))
+APP_ENV = os.environ.get("APP_ENV", "local")
+MODEL_VERSION = os.environ.get("MODEL_VERSION", PARAMS.get("project", {}).get("version", "1.0.0"))
+FLAG_CLINICAL_BANNER = get_feature_flag("clinical_risk_banner", True)
+FLAG_OPS_TELEMETRY = get_feature_flag("ops_telemetry_panel", True)
 
-def _load_tensorflow():
-    try:
-        import tensorflow as tf
-    except Exception as exc:  # pragma: no cover - depends on environment
-        return None, exc
-    return tf, None
-
-
-def _discover_class_labels() -> list[str]:
-    if DATASET_ROOT.exists():
-        candidates = [entry.name for entry in DATASET_ROOT.iterdir() if entry.is_dir()]
-        if candidates:
-            return sorted(candidates)
-    return CLASS_LABELS
+if "prediction_tracker" not in st.session_state:
+    st.session_state["prediction_tracker"] = PredictionTracker(
+        low_conf_threshold=LOW_CONF_THRESHOLD
+    )
+TRACKER: PredictionTracker = st.session_state["prediction_tracker"]
 
 
 @st.cache_resource(show_spinner=False)
-def load_model_and_labels():
-    tf, error = _load_tensorflow()
-    if tf is None:
-        return None, _discover_class_labels(), error
-
-    if not MODEL_PATH.exists():
-        return None, _discover_class_labels(), FileNotFoundError(f"Model not found: {MODEL_PATH}")
-
-    model = tf.keras.models.load_model(MODEL_PATH)
-    labels = _discover_class_labels()
-    output_units = getattr(model.layers[-1], "units", len(labels))
-    if output_units == len(labels):
-        return model, labels, None
-
-    if output_units == 4:
-        return model, labels[:4], None
-
-    return model, labels, None
+def cached_load_model():
+    return load_model_and_labels(MODEL_PATH)
 
 
-def preprocess_image(uploaded_file):
-    image = Image.open(uploaded_file).convert("RGB")
-    image = image.resize(IMAGE_SIZE)
-    array = np.asarray(image, dtype=np.float32) / 255.0
-    return image, np.expand_dims(array, axis=0)
-
-
-def softmax_topk(probabilities: np.ndarray, labels: Iterable[str]) -> list[tuple[str, float]]:
-    pairs = list(zip(labels, probabilities.tolist()))
-    return sorted(pairs, key=lambda item: item[1], reverse=True)
+def render_section_title(title: str) -> None:
+    st.markdown(f'<div class="section-title">{title}</div>', unsafe_allow_html=True)
 
 
 def render_metric_card(title: str, value: str, subtitle: str) -> None:
@@ -142,7 +117,7 @@ st.markdown(
     }
 
     .hero h1 {
-        font-size: clamp(2.2rem, 4vw, 4.6rem);
+        font-size: clamp(2.0rem, 3.6vw, 4.0rem);
         line-height: 0.95;
         margin: 0;
         color: var(--text);
@@ -246,32 +221,32 @@ st.markdown(
     .stFileUploader label, .stSelectbox label, .stRadio label {
         color: var(--text) !important;
     }
-
-    .stDataFrame, .stTable {
-        border-radius: 18px;
-        overflow: hidden;
-    }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
-
-model, labels, model_error = load_model_and_labels()
+model, labels, model_error = cached_load_model()
 
 st.markdown(
-    """
+    f"""
     <div class="hero">
-        <div class="eyebrow">Clinical AI interface</div>
+        <div class="eyebrow">
+            Clinical AI &amp; MLOps Platform • ENV: {APP_ENV.upper()} • v{MODEL_VERSION}
+        </div>
         <h1>Alzheimer MRI Classification Studio</h1>
         <p>
-            Upload an MRI scan and the trained model will estimate the class with confidence scores,
-            a ranked probability view, and a clean clinical dashboard designed for project demos.
+            Upload an MRI scan to estimate dementia staging with confidence scores,
+            structured telemetry, and CI/CD-verified model serving across Staging and Production.
         </p>
     </div>
     """,
     unsafe_allow_html=True,
 )
+
+view_options = ["Prediction", "Model overview"]
+if FLAG_OPS_TELEMETRY:
+    view_options.append("Ops & MLOps Telemetry")
 
 with st.sidebar:
     st.markdown("### Project Controls")
@@ -280,120 +255,164 @@ with st.sidebar:
         type=["png", "jpg", "jpeg", "bmp", "webp"],
         help="Use a single brain MRI image for prediction.",
     )
-    view_mode = st.radio("View mode", ["Prediction", "Model overview"], index=0)
+    view_mode = st.radio("View mode", view_options, index=0)
     st.markdown(
-        "<div class='sidebar-note'>The model expects an RGB image resized to 224×224 and normalized to the 0–1 range.</div>",
+        "<div class='sidebar-note'>Expected input: RGB image resized to 224x224 "
+        "and rescaled to [0, 1].</div>",
         unsafe_allow_html=True,
     )
     st.markdown("---")
-    st.markdown("### Status")
+    st.markdown("### Runtime Status")
     if model_error is None:
-        st.success("Model loaded successfully")
-        st.caption(f"{MODEL_PATH.name}")
+        st.success(f"Model loaded ({APP_ENV})")
+        st.caption(f"{MODEL_PATH.name} • v{MODEL_VERSION}")
     else:
         st.warning("Model could not be loaded in this environment")
         st.caption(str(model_error))
 
-
 metric_cols = st.columns(4)
 with metric_cols[0]:
-    render_metric_card("Input size", "224 × 224", "Matches the EfficientNet training pipeline")
+    render_metric_card(
+        "Input size", f"{IMAGE_SIZE[0]} x {IMAGE_SIZE[1]}", "EfficientNetB0 pipeline"
+    )
 with metric_cols[1]:
     render_metric_card("Classes", f"{len(labels)}", ", ".join(labels))
 with metric_cols[2]:
-    render_metric_card("Model file", MODEL_PATH.name, "Saved Keras archive")
+    render_metric_card("Model version", f"v{MODEL_VERSION}", MODEL_PATH.name)
 with metric_cols[3]:
-    render_metric_card("Pipeline", "Normalized RGB", "Rescale to 0–1 before inference")
+    render_metric_card("Environment", APP_ENV.upper(), "Docker + Ansible CD target")
 
 if view_mode == "Model overview":
     left, right = st.columns([1.2, 1], gap="large")
     with left:
         st.markdown('<div class="panel" style="padding: 1.1rem;">', unsafe_allow_html=True)
-        st.markdown('<div class="section-title">Project Summary</div>', unsafe_allow_html=True)
+        render_section_title("Project Summary")
         st.write(
-            "This interface packages the final Alzheimer MRI classifier into a presentation-ready dashboard. "
-            "It is intended to make the model easy to demonstrate, inspect, and compare with class probabilities."
+            "This MLOps-enabled service pairs an EfficientNetB0 transfer-learning classifier "
+            "with a FastAPI REST API, automated pytest/Newman/SonarQube/OWASP ZAP quality "
+            "gates, and Ansible + Docker delivery."
         )
-        st.markdown("- EfficientNetB0 backbone with fine-tuning")
-        st.markdown("- 4-way softmax output for dementia staging")
-        st.markdown("- Designed for fast local demo and project presentation")
+        st.markdown("- EfficientNetB0 backbone with 2-phase fine-tuning")
+        st.markdown("- Dual serving: Streamlit Studio + FastAPI `/predict` endpoint")
+        st.markdown("- Feature toggles controlled via `FEATURE_*` environment variables")
         st.markdown("</div>", unsafe_allow_html=True)
     with right:
         st.markdown('<div class="panel" style="padding: 1.1rem;">', unsafe_allow_html=True)
-        st.markdown('<div class="section-title">Deployment Notes</div>', unsafe_allow_html=True)
-        st.write(
-            "If TensorFlow is unavailable in the current interpreter, install the dependencies in a Python 3.12 environment. "
-            "The UI itself remains usable and will display a clear environment status."
+        render_section_title("Active Feature Toggles")
+        st.json(
+            {
+                "FEATURE_CLINICAL_RISK_BANNER": FLAG_CLINICAL_BANNER,
+                "FEATURE_OPS_TELEMETRY_PANEL": FLAG_OPS_TELEMETRY,
+                "APP_ENV": APP_ENV,
+                "MODEL_PATH": str(MODEL_PATH),
+            }
         )
+        st.markdown("</div>", unsafe_allow_html=True)
+elif view_mode == "Ops & MLOps Telemetry":
+    snap = TRACKER.snapshot()
+    col_a, col_b = st.columns(2, gap="large")
+    with col_a:
+        st.markdown('<div class="panel" style="padding: 1.1rem;">', unsafe_allow_html=True)
+        render_section_title("Live Session Telemetry")
+        st.json(snap)
+        if snap["low_confidence_count"] > 0:
+            st.warning(
+                f"{snap['low_confidence_count']} prediction(s) fell below "
+                f"{LOW_CONF_THRESHOLD:.0%} and were flagged for human review / drift monitoring."
+            )
+        st.markdown("</div>", unsafe_allow_html=True)
+    with col_b:
+        st.markdown('<div class="panel" style="padding: 1.1rem;">', unsafe_allow_html=True)
+        render_section_title("Latest Evaluation Gate Report")
+        metrics_file = PROJECT_ROOT / "reports" / "metrics.json"
+        if metrics_file.exists():
+            report_data = json.loads(metrics_file.read_text(encoding="utf-8"))
+            st.metric("Validation Accuracy", f"{report_data.get('val_accuracy', 0):.2%}")
+            st.metric("Macro F1", f"{report_data.get('macro_f1', 0):.2%}")
+            st.caption(f"Evaluated at: {report_data.get('evaluated_at', 'N/A')}")
+        else:
+            st.info("Run `python -m alzheimer_ml.evaluate` to generate `reports/metrics.json`.")
         st.markdown("</div>", unsafe_allow_html=True)
 else:
     if uploaded_file is None:
         st.markdown('<div class="panel" style="padding: 1.2rem;">', unsafe_allow_html=True)
-        st.markdown('<div class="section-title">Ready for prediction</div>', unsafe_allow_html=True)
+        render_section_title("Ready for prediction")
         st.write(
-            "Upload an MRI image to see the classification result, confidence ranking, and an annotated summary."
+            "Upload an MRI image from `assets/demo/` or `dataset/val/` to see the "
+            "classification result, confidence ranking, and structured telemetry."
         )
         st.markdown("</div>", unsafe_allow_html=True)
     elif model is None:
         st.error(
             "TensorFlow or the saved model is not available in this Python environment. "
-            "Install the requirements in a compatible Python 3.12 environment and rerun the app."
+            "Run via `code\\venv\\Scripts\\python.exe` or Docker Compose."
         )
         with st.expander("Environment details", expanded=False):
             st.write(f"Model path: {MODEL_PATH}")
             st.write(f"Detected labels: {labels}")
             st.write(f"Load error: {model_error}")
     else:
-        image, batch = preprocess_image(uploaded_file)
-        prediction = model.predict(batch, verbose=0)[0]
-        ranked = softmax_topk(np.asarray(prediction), labels)
-        top_label, top_score = ranked[0]
+        result = predict_image(
+            model=model,
+            source=uploaded_file,
+            labels=labels,
+            image_size=IMAGE_SIZE,
+            tracker=TRACKER,
+            low_conf_threshold=LOW_CONF_THRESHOLD,
+        )
+        top_label = result["predicted_class"]
+        top_score = result["confidence"]
+        ranked = [(item["label"], item["probability"]) for item in result["ranked_probabilities"]]
 
         insight = "low"
         if top_score >= 0.75:
             insight = "high"
-        elif top_score >= 0.5:
+        elif top_score >= 0.50:
             insight = "medium"
 
         display_col, result_col = st.columns([1, 1.05], gap="large")
-
         with display_col:
             st.markdown('<div class="panel" style="padding: 1.1rem;">', unsafe_allow_html=True)
-            st.markdown('<div class="section-title">Uploaded MRI</div>', unsafe_allow_html=True)
-            st.image(image, use_container_width=True)
-            st.markdown('</div>', unsafe_allow_html=True)
+            render_section_title("Uploaded MRI")
+            st.image(result["image"], use_container_width=True)
+            st.markdown("</div>", unsafe_allow_html=True)
 
         with result_col:
             st.markdown('<div class="panel" style="padding: 1.1rem;">', unsafe_allow_html=True)
-            st.markdown('<div class="section-title">Prediction Result</div>', unsafe_allow_html=True)
+            render_section_title("Prediction Result")
+            risk_badge = (
+                f'<div class="risk-tag risk-{insight}">{top_score * 100:.1f}% confidence</div>'
+                if FLAG_CLINICAL_BANNER
+                else ""
+            )
             st.markdown(
                 f"""
                 <div class="prediction-banner">
                     <div class="prediction-label">Top prediction</div>
                     <div class="prediction-value">{top_label}</div>
-                    <div class="risk-tag risk-{insight}">{top_score * 100:.1f}% confidence</div>
+                    {risk_badge}
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
-            st.caption(
-                "This result is generated from the trained Keras model after resizing the input image to 224×224."
-            )
-            st.markdown('</div>', unsafe_allow_html=True)
+            st.caption(f"Inference latency: {result['latency_ms']:.1f} ms")
+            if result["low_confidence_alert"]:
+                st.warning("Low confidence prediction — flagged in MLOps telemetry for review.")
+            st.markdown("</div>", unsafe_allow_html=True)
 
         st.markdown('<div style="height: 0.3rem;"></div>', unsafe_allow_html=True)
         prob_col, table_col = st.columns([1.15, 0.85], gap="large")
 
         with prob_col:
             st.markdown('<div class="panel" style="padding: 1.1rem;">', unsafe_allow_html=True)
-            st.markdown('<div class="section-title">Confidence Distribution</div>', unsafe_allow_html=True)
+            render_section_title("Confidence Distribution")
             chart_df = {label: [float(score)] for label, score in ranked}
             st.bar_chart(chart_df, horizontal=True)
-            st.markdown('</div>', unsafe_allow_html=True)
+            st.markdown("</div>", unsafe_allow_html=True)
 
         with table_col:
             st.markdown('<div class="panel" style="padding: 1.1rem;">', unsafe_allow_html=True)
-            st.markdown('<div class="section-title">Ranked Classes</div>', unsafe_allow_html=True)
+            render_section_title("Ranked Classes")
             st.dataframe(
                 {
                     "Class": [label for label, _ in ranked],
@@ -402,13 +421,13 @@ else:
                 use_container_width=True,
                 hide_index=True,
             )
-            st.markdown('</div>', unsafe_allow_html=True)
-
+            st.markdown("</div>", unsafe_allow_html=True)
 
 st.markdown(
     """
-    <div style="margin-top: 1rem; padding: 0.9rem 1rem; border-top: 1px solid rgba(152, 187, 218, 0.14); color: #9ab0c7;">
-        Built for the final Alzheimer MRI project. The interface is intentionally clean and presentation-ready.
+    <div style="margin-top: 1rem; padding: 0.9rem 1rem;
+                border-top: 1px solid rgba(152, 187, 218, 0.14); color: #9ab0c7;">
+        Alzheimer MRI Classification • Extended DevOps &amp; MLOps CI/CD Pipeline.
     </div>
     """,
     unsafe_allow_html=True,

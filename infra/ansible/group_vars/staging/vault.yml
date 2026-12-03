@@ -1,0 +1,8 @@
+---
+# Encrypt this file before committing real secrets using:
+#   ansible-vault encrypt infra/ansible/group_vars/staging/vault.yml
+# Run playbook in CI/CD with:
+#   ansible-playbook -i inventory/hosts.ini playbook.yml --vault-password-file ~/.vault_pass.txt
+vault_registry_user: "ci-bot"
+vault_registry_token: "REPLACE_WITH_GHCR_TOKEN_BEFORE_ENCRYPT"
+vault_model_download_url: ""

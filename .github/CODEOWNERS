@@ -1,0 +1,23 @@
+# Role-Based Code Ownership (3-Member DevOps Team)
+# Replace the GitHub handles below with your 3 team members' GitHub usernames:
+#   Member 1: Developer (ML & App Engineer)
+#   Member 2: Tester    (QA, API, Security & Model Validation Engineer)
+#   Member 3: IT Ops    (DevOps, CI/CD, Docker & Ansible Platform Engineer)
+
+# Default owner
+*                       @saiabhilash987
+
+# Role 1 - Developer
+/src/                   @saiabhilash987
+/code/                  @saiabhilash987
+/configs/               @saiabhilash987
+/requirements*.txt      @saiabhilash987
+
+# Role 2 - Tester
+/tests/                 @HARSHITHGOWDAKR
+/sonar-project.properties @HARSHITHGOWDAKR
+
+# Role 3 - IT Ops
+/.github/               @HARSHITHGOWDAKR
+/infra/                 @HARSHITHGOWDAKR
+/pyproject.toml         @HARSHITHGOWDAKR
