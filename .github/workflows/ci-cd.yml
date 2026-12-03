@@ -130,6 +130,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Prepare staging model artifact
         env:
           MODEL_URL: ${{ secrets.MODEL_DOWNLOAD_URL }}
@@ -138,25 +145,11 @@ jobs:
           if [ -n "$MODEL_URL" ]; then
             curl -fsSL "$MODEL_URL" -o /tmp/staging-models/alzheimer_final_99.keras
           else
-            echo "MODEL_DOWNLOAD_URL not set; generating CI smoke model in /tmp/staging-models"
-            pip install tensorflow-cpu>=2.18.0,<2.22.0
-            python - <<'EOF'
-          import tensorflow as tf
-          m = tf.keras.Sequential([
-              tf.keras.layers.Input(shape=(224, 224, 3)),
-              tf.keras.layers.GlobalAveragePooling2D(),
-              tf.keras.layers.Dense(4, activation='softmax')
-          ])
-          m.save('/tmp/staging-models/alzheimer_final_99.keras')
-          EOF
+            echo "MODEL_DOWNLOAD_URL not set; generating CI smoke model using container TF"
+            docker run --rm -v /tmp/staging-models:/out \
+              "${{ needs.build-and-push-docker.outputs.image_tag }}" \
+              python -c "import tensorflow as tf; m = tf.keras.Sequential([tf.keras.layers.Input(shape=(224, 224, 3)), tf.keras.layers.GlobalAveragePooling2D(), tf.keras.layers.Dense(4, activation='softmax')]); m.save('/out/alzheimer_final_99.keras')"
           fi
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Start Staging container
         run: |
@@ -216,6 +209,11 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
       - name: Verify Ansible Production Dry-Run (--check)
         run: |
