@@ -26,4 +26,5 @@ newman/
 .coverage
 coverage.xml
 zap_report.*
+zap-out/
 infra/ansible/.vault_pass.txt
