@@ -39,6 +39,9 @@ jobs:
       - name: Run pytest with coverage
         run: pytest --cov --cov-report=xml --cov-report=term-missing
 
+      - name: ML Model Validation Gate (Smoke Evaluation & Quality Check)
+        run: PYTHONPATH=src python tests/validate_model.py --smoke
+
       - name: Upload coverage report for SonarQube
         uses: actions/upload-artifact@v4
         with:
@@ -198,6 +201,33 @@ jobs:
       - name: Stop Staging container
         if: always()
         run: docker rm -f alzheimer-staging || true
+
+  deploy-live-server:
+    name: CD - Live Deployment Verification (Streamlit Cloud)
+    needs: [build-and-push-docker, staging-verify]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify live Streamlit Cloud endpoint
+        env:
+          LIVE_APP_URL: ${{ vars.LIVE_APP_URL }}
+        run: |
+          if [ -z "$LIVE_APP_URL" ]; then
+            echo "LIVE_APP_URL repository variable is not set yet; Streamlit Community Cloud auto-deploys from main."
+            exit 0
+          fi
+
+          # Allow Streamlit Community Cloud webhook time to pick up the main merge and warm up
+          for i in $(seq 1 18); do
+            if curl -fsSL --max-time 15 "$LIVE_APP_URL" >/dev/null; then
+              echo "Live server reachable at $LIVE_APP_URL"
+              break
+            fi
+            sleep 10
+          done
+
+          curl -fsSL --max-time 15 "$LIVE_APP_URL" >/dev/null
+          echo "### Live Server Verified" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Live Application URL: ${LIVE_APP_URL}" >> "$GITHUB_STEP_SUMMARY"
 
   deploy-production:
     name: CD - Production Release (Manual IT Ops Approval)

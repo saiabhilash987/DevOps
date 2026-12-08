@@ -23,6 +23,7 @@ training:
 model:
   default_path: "models/alzheimer_final_99.keras"
   checkpoint_path: "models/alzheimer_best_model.keras"
+  download_url: "https://github.com/saiabhilash987/DevOps/releases/download/v1.0.0/alzheimer_final_99.keras"
 
 quality_gate:
   min_val_accuracy: 0.90
