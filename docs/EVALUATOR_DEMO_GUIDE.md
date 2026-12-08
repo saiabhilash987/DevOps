@@ -46,20 +46,20 @@ docker compose -f infra/docker-compose.yml ps
 
 ### Minute 1–4: Member 1 — Developer Demo
 1. Open VS Code showing **SonarLint** extension recommendation and [`configs/params.yaml`](../configs/params.yaml).
-2. Switch to a feature branch (`git checkout -b feat/demo-tweak`), make a small visible change (e.g., adjust `low_confidence_threshold` or add a docstring), push, and open a **Pull Request** on GitHub.
+2. Show the structured Git branching flow (`main`, `dev`, `feature/*`): switch to a feature branch (`git checkout -b feature/demo-tweak dev`), make a small visible change, push, and open a **Pull Request into `dev`**.
 3. Show **Feature Toggles** (`FEATURE_CLINICAL_RISK_BANNER` in `code/app.py` and `/model/info`).
 
 ### Minute 4–7: Member 2 — Tester Demo
-1. Show GitHub Actions running `CI - Lint & Unit Tests (Dev + Tester)` (`ruff` + `pytest` + `coverage.xml`).
+1. Show GitHub Actions running `CI - Lint & Unit Tests (Dev + Tester)` (`ruff` + `pytest` + `coverage.xml`) on the PR targeting `dev`.
 2. Show Postman collection [`tests/postman/alzheimer_api.postman_collection.json`](../tests/postman/alzheimer_api.postman_collection.json) and run **Newman** live against Staging (`http://127.0.0.1:8081`):
    ```powershell
    npx newman run tests\postman\alzheimer_api.postman_collection.json -e tests\postman\staging.postman_environment.json -r cli
    ```
 3. Show the **MLOps Quality Gate** (`python tests/validate_model.py`) and **OWASP ZAP** security scan report (`zap_report.html` / CI artifact).
-4. **Approve the Pull Request** on GitHub as Tester!
+4. **Approve the Pull Request** (`feature/* -> dev`) on GitHub as Tester, then open/approve the release PR (`dev -> main`)!
 
 ### Minute 7–10: Member 3 — IT Ops Demo
-1. Merge the approved PR into `main` -> show the CD pipeline triggering `build-and-push-docker` (GHCR) and `staging-verify` (Staging Newman + OWASP ZAP).
+1. Merge the approved `dev -> main` PR -> show the CD pipeline triggering `build-and-push-docker` (GHCR) and `staging-verify` (Staging Newman + OWASP ZAP).
 2. Show the pipeline **paused at `deploy-production`** waiting for IT Ops manual approval -> click **Review deployments -> Approve and deploy** as IT Ops!
 3. Show [`infra/ansible/playbook.yml`](../infra/ansible/playbook.yml), the `nginx` + `alzheimer_app` roles, and **Ansible Vault** secret protection (`infra/ansible/group_vars/staging/vault.yml`).
-4. Open the live Production Streamlit UI (`http://127.0.0.1:8502` or via Nginx `http://127.0.0.1:8080`), upload an MRI image from `assets/demo/`, show the prediction + confidence distribution, and switch to **"Ops & MLOps Telemetry"** to show live prediction count, latency, and model version!
+4. Open the live Production Streamlit UI (`http://127.0.0.1:8502` or via Nginx `http://127.0.0.1:8080`), upload an MRI image or click one of the **Quick Sample Scans**, show the prediction confidence & latency pills, and inspect `http://127.0.0.1:8082/metrics` for live telemetry!
