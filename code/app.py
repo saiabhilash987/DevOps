@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import os
 import sys
 from pathlib import Path
@@ -32,7 +31,7 @@ st.set_page_config(
     page_title="Alzheimer MRI Classifier",
     page_icon="🧠",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 PARAMS = load_params()
@@ -42,7 +41,6 @@ LOW_CONF_THRESHOLD = float(PARAMS.get("quality_gate", {}).get("low_confidence_th
 APP_ENV = os.environ.get("APP_ENV", "local")
 MODEL_VERSION = os.environ.get("MODEL_VERSION", PARAMS.get("project", {}).get("version", "1.0.0"))
 FLAG_CLINICAL_BANNER = get_feature_flag("clinical_risk_banner", True)
-FLAG_OPS_TELEMETRY = get_feature_flag("ops_telemetry_panel", True)
 
 if "prediction_tracker" not in st.session_state:
     st.session_state["prediction_tracker"] = PredictionTracker(
@@ -58,19 +56,6 @@ def cached_load_model():
 
 def render_section_title(title: str) -> None:
     st.markdown(f'<div class="section-title">{title}</div>', unsafe_allow_html=True)
-
-
-def render_metric_card(title: str, value: str, subtitle: str) -> None:
-    st.markdown(
-        f"""
-        <div class="metric-card">
-            <div class="metric-title">{title}</div>
-            <div class="metric-value">{value}</div>
-            <div class="metric-subtitle">{subtitle}</div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
 
 
 st.markdown(
@@ -221,6 +206,10 @@ st.markdown(
     .stFileUploader label, .stSelectbox label, .stRadio label {
         color: var(--text) !important;
     }
+
+    [data-testid="stSidebar"], [data-testid="collapsedControl"] {
+        display: none;
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -244,184 +233,93 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-view_options = ["Prediction", "Model overview"]
-if FLAG_OPS_TELEMETRY:
-    view_options.append("Ops & MLOps Telemetry")
+render_section_title("Upload MRI Scan")
+uploaded_file = st.file_uploader(
+    "Upload MRI image",
+    type=["png", "jpg", "jpeg", "bmp", "webp"],
+    help="Select a single brain MRI image (RGB, resized to 224x224) for classification.",
+)
 
-with st.sidebar:
-    st.markdown("### Project Controls")
-    uploaded_file = st.file_uploader(
-        "Upload MRI image",
-        type=["png", "jpg", "jpeg", "bmp", "webp"],
-        help="Use a single brain MRI image for prediction.",
+if uploaded_file is not None and model is None:
+    st.error(
+        "TensorFlow or the saved model is not available in this Python environment. "
+        "Run via `code\\venv\\Scripts\\python.exe` or Docker Compose."
     )
-    view_mode = st.radio("View mode", view_options, index=0)
-    st.markdown(
-        "<div class='sidebar-note'>Expected input: RGB image resized to 224x224 "
-        "and rescaled to [0, 1].</div>",
-        unsafe_allow_html=True,
+    with st.expander("Environment details", expanded=False):
+        st.write(f"Model path: {MODEL_PATH}")
+        st.write(f"Detected labels: {labels}")
+        st.write(f"Load error: {model_error}")
+elif uploaded_file is not None:
+    result = predict_image(
+        model=model,
+        source=uploaded_file,
+        labels=labels,
+        image_size=IMAGE_SIZE,
+        tracker=TRACKER,
+        low_conf_threshold=LOW_CONF_THRESHOLD,
     )
-    st.markdown("---")
-    st.markdown("### Runtime Status")
-    if model_error is None:
-        st.success(f"Model loaded ({APP_ENV})")
-        st.caption(f"{MODEL_PATH.name} • v{MODEL_VERSION}")
-    else:
-        st.warning("Model could not be loaded in this environment")
-        st.caption(str(model_error))
+    top_label = result["predicted_class"]
+    top_score = result["confidence"]
+    ranked = [(item["label"], item["probability"]) for item in result["ranked_probabilities"]]
 
-metric_cols = st.columns(4)
-with metric_cols[0]:
-    render_metric_card(
-        "Input size", f"{IMAGE_SIZE[0]} x {IMAGE_SIZE[1]}", "EfficientNetB0 pipeline"
-    )
-with metric_cols[1]:
-    render_metric_card("Classes", f"{len(labels)}", ", ".join(labels))
-with metric_cols[2]:
-    render_metric_card("Model version", f"v{MODEL_VERSION}", MODEL_PATH.name)
-with metric_cols[3]:
-    render_metric_card("Environment", APP_ENV.upper(), "Docker + Ansible CD target")
+    insight = "low"
+    if top_score >= 0.75:
+        insight = "high"
+    elif top_score >= 0.50:
+        insight = "medium"
 
-if view_mode == "Model overview":
-    left, right = st.columns([1.2, 1], gap="large")
-    with left:
+    display_col, result_col = st.columns([1, 1.05], gap="large")
+    with display_col:
         st.markdown('<div class="panel" style="padding: 1.1rem;">', unsafe_allow_html=True)
-        render_section_title("Project Summary")
-        st.write(
-            "This MLOps-enabled service pairs an EfficientNetB0 transfer-learning classifier "
-            "with a FastAPI REST API, automated pytest/Newman/SonarQube/OWASP ZAP quality "
-            "gates, and Ansible + Docker delivery."
-        )
-        st.markdown("- EfficientNetB0 backbone with 2-phase fine-tuning")
-        st.markdown("- Dual serving: Streamlit Studio + FastAPI `/predict` endpoint")
-        st.markdown("- Feature toggles controlled via `FEATURE_*` environment variables")
+        render_section_title("Uploaded MRI")
+        st.image(result["image"], use_container_width=True)
         st.markdown("</div>", unsafe_allow_html=True)
-    with right:
+
+    with result_col:
         st.markdown('<div class="panel" style="padding: 1.1rem;">', unsafe_allow_html=True)
-        render_section_title("Active Feature Toggles")
-        st.json(
+        render_section_title("Prediction Result")
+        risk_badge = (
+            f'<div class="risk-tag risk-{insight}">{top_score * 100:.1f}% confidence</div>'
+            if FLAG_CLINICAL_BANNER
+            else ""
+        )
+        st.markdown(
+            f"""
+            <div class="prediction-banner">
+                <div class="prediction-label">Top prediction</div>
+                <div class="prediction-value">{top_label}</div>
+                {risk_badge}
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.caption(f"Inference latency: {result['latency_ms']:.1f} ms")
+        if result["low_confidence_alert"]:
+            st.warning("Low confidence prediction — flagged in MLOps telemetry for review.")
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    st.markdown('<div style="height: 0.3rem;"></div>', unsafe_allow_html=True)
+    prob_col, table_col = st.columns([1.15, 0.85], gap="large")
+
+    with prob_col:
+        st.markdown('<div class="panel" style="padding: 1.1rem;">', unsafe_allow_html=True)
+        render_section_title("Confidence Distribution")
+        chart_df = {label: [float(score)] for label, score in ranked}
+        st.bar_chart(chart_df, horizontal=True)
+        st.markdown("</div>", unsafe_allow_html=True)
+
+    with table_col:
+        st.markdown('<div class="panel" style="padding: 1.1rem;">', unsafe_allow_html=True)
+        render_section_title("Ranked Classes")
+        st.dataframe(
             {
-                "FEATURE_CLINICAL_RISK_BANNER": FLAG_CLINICAL_BANNER,
-                "FEATURE_OPS_TELEMETRY_PANEL": FLAG_OPS_TELEMETRY,
-                "APP_ENV": APP_ENV,
-                "MODEL_PATH": str(MODEL_PATH),
-            }
+                "Class": [label for label, _ in ranked],
+                "Confidence": [f"{score * 100:.2f}%" for _, score in ranked],
+            },
+            use_container_width=True,
+            hide_index=True,
         )
         st.markdown("</div>", unsafe_allow_html=True)
-elif view_mode == "Ops & MLOps Telemetry":
-    snap = TRACKER.snapshot()
-    col_a, col_b = st.columns(2, gap="large")
-    with col_a:
-        st.markdown('<div class="panel" style="padding: 1.1rem;">', unsafe_allow_html=True)
-        render_section_title("Live Session Telemetry")
-        st.json(snap)
-        if snap["low_confidence_count"] > 0:
-            st.warning(
-                f"{snap['low_confidence_count']} prediction(s) fell below "
-                f"{LOW_CONF_THRESHOLD:.0%} and were flagged for human review / drift monitoring."
-            )
-        st.markdown("</div>", unsafe_allow_html=True)
-    with col_b:
-        st.markdown('<div class="panel" style="padding: 1.1rem;">', unsafe_allow_html=True)
-        render_section_title("Latest Evaluation Gate Report")
-        metrics_file = PROJECT_ROOT / "reports" / "metrics.json"
-        if metrics_file.exists():
-            report_data = json.loads(metrics_file.read_text(encoding="utf-8"))
-            st.metric("Validation Accuracy", f"{report_data.get('val_accuracy', 0):.2%}")
-            st.metric("Macro F1", f"{report_data.get('macro_f1', 0):.2%}")
-            st.caption(f"Evaluated at: {report_data.get('evaluated_at', 'N/A')}")
-        else:
-            st.info("Run `python -m alzheimer_ml.evaluate` to generate `reports/metrics.json`.")
-        st.markdown("</div>", unsafe_allow_html=True)
-else:
-    if uploaded_file is None:
-        st.markdown('<div class="panel" style="padding: 1.2rem;">', unsafe_allow_html=True)
-        render_section_title("Ready for prediction")
-        st.write(
-            "Upload an MRI image from `assets/demo/` or `dataset/val/` to see the "
-            "classification result, confidence ranking, and structured telemetry."
-        )
-        st.markdown("</div>", unsafe_allow_html=True)
-    elif model is None:
-        st.error(
-            "TensorFlow or the saved model is not available in this Python environment. "
-            "Run via `code\\venv\\Scripts\\python.exe` or Docker Compose."
-        )
-        with st.expander("Environment details", expanded=False):
-            st.write(f"Model path: {MODEL_PATH}")
-            st.write(f"Detected labels: {labels}")
-            st.write(f"Load error: {model_error}")
-    else:
-        result = predict_image(
-            model=model,
-            source=uploaded_file,
-            labels=labels,
-            image_size=IMAGE_SIZE,
-            tracker=TRACKER,
-            low_conf_threshold=LOW_CONF_THRESHOLD,
-        )
-        top_label = result["predicted_class"]
-        top_score = result["confidence"]
-        ranked = [(item["label"], item["probability"]) for item in result["ranked_probabilities"]]
-
-        insight = "low"
-        if top_score >= 0.75:
-            insight = "high"
-        elif top_score >= 0.50:
-            insight = "medium"
-
-        display_col, result_col = st.columns([1, 1.05], gap="large")
-        with display_col:
-            st.markdown('<div class="panel" style="padding: 1.1rem;">', unsafe_allow_html=True)
-            render_section_title("Uploaded MRI")
-            st.image(result["image"], use_container_width=True)
-            st.markdown("</div>", unsafe_allow_html=True)
-
-        with result_col:
-            st.markdown('<div class="panel" style="padding: 1.1rem;">', unsafe_allow_html=True)
-            render_section_title("Prediction Result")
-            risk_badge = (
-                f'<div class="risk-tag risk-{insight}">{top_score * 100:.1f}% confidence</div>'
-                if FLAG_CLINICAL_BANNER
-                else ""
-            )
-            st.markdown(
-                f"""
-                <div class="prediction-banner">
-                    <div class="prediction-label">Top prediction</div>
-                    <div class="prediction-value">{top_label}</div>
-                    {risk_badge}
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-            st.caption(f"Inference latency: {result['latency_ms']:.1f} ms")
-            if result["low_confidence_alert"]:
-                st.warning("Low confidence prediction — flagged in MLOps telemetry for review.")
-            st.markdown("</div>", unsafe_allow_html=True)
-
-        st.markdown('<div style="height: 0.3rem;"></div>', unsafe_allow_html=True)
-        prob_col, table_col = st.columns([1.15, 0.85], gap="large")
-
-        with prob_col:
-            st.markdown('<div class="panel" style="padding: 1.1rem;">', unsafe_allow_html=True)
-            render_section_title("Confidence Distribution")
-            chart_df = {label: [float(score)] for label, score in ranked}
-            st.bar_chart(chart_df, horizontal=True)
-            st.markdown("</div>", unsafe_allow_html=True)
-
-        with table_col:
-            st.markdown('<div class="panel" style="padding: 1.1rem;">', unsafe_allow_html=True)
-            render_section_title("Ranked Classes")
-            st.dataframe(
-                {
-                    "Class": [label for label, _ in ranked],
-                    "Confidence": [f"{score * 100:.2f}%" for _, score in ranked],
-                },
-                use_container_width=True,
-                hide_index=True,
-            )
-            st.markdown("</div>", unsafe_allow_html=True)
 
 st.markdown(
     """
