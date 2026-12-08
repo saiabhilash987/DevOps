@@ -4,7 +4,7 @@
     name: nginx
     state: present
     update_cache: true
-  when: ansible_os_family == "Debian"
+  when: ansible_facts["os_family"] == "Debian"
 
 - name: Deploy Alzheimer MRI Nginx virtual host config
   ansible.builtin.template:
@@ -18,6 +18,8 @@
     src: /etc/nginx/sites-available/alzheimer.conf
     dest: /etc/nginx/sites-enabled/alzheimer.conf
     state: link
+    force: true
+  when: not ansible_check_mode
   notify: Reload nginx
 
 - name: Ensure Nginx service is started and enabled
@@ -25,3 +27,4 @@
     name: nginx
     state: started
     enabled: true
+  when: not ansible_check_mode
