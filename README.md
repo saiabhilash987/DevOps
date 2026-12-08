@@ -2,6 +2,11 @@
 
 TensorFlow (`EfficientNetB0`) deep-learning project for 4-class Alzheimer MRI classification (`MildDemented`, `ModerateDemented`, `NonDemented`, `VeryMildDemented`), extended into an end-to-end **DevOps & MLOps CI/CD platform** with a 3-role engineering workflow (**Developer**, **Tester**, **IT Ops**).
 
+## Submission Links
+
+* **GitHub Repository**: https://github.com/saiabhilash987/DevOps
+* **Live Application (Streamlit Cloud)**: https://alzheimer-mri-studio.streamlit.app/
+
 ## 3-Member Team & Role Ownership
 
 | Role | Responsibilities | Owned Paths (`.github/CODEOWNERS`) | Key Tools |
@@ -13,10 +18,10 @@ TensorFlow (`EfficientNetB0`) deep-learning project for 4-class Alzheimer MRI cl
 ## Architecture & Pipeline Flow
 
 1. **Developer** develops on `feature/*` branches with **SonarLint** in VS Code, opens a Pull Request into `dev` (where CI checks & Tester review run), and then promotes `dev` -> `main` via Pull Request.
-2. **CI (`ci-test-and-lint` + `ansible-iac-check`)** automatically runs `ruff`, `pytest --cov` (generating `coverage.xml`), **SonarQube** scan (when `SONAR_TOKEN` is set), and `ansible-playbook --syntax-check`.
+2. **CI (`ci-test-and-lint` + `ansible-iac-check`)** automatically runs `ruff`, `pytest --cov` (generating `coverage.xml`), **ML Model Validation Gate** (`tests/validate_model.py --smoke`), **SonarQube** scan (when `SONAR_TOKEN` is set), and `ansible-playbook --syntax-check` on every PR into `dev` or `main`.
 3. **Tester** reviews code + test reports and approves the PR.
 4. **CD Staging (`build-and-push-docker` + `staging-verify`)** builds the immutable **Docker** image, pushes to **GHCR**, deploys to **Staging**, runs **Newman** (Postman collection) and **OWASP ZAP** security scans, and uploads QA/security artifacts.
-5. **CD Production (`deploy-production`)** pauses at the GitHub Environment `production` gate until **IT Ops** manually approves release, then promotes the exact tested image.
+5. **CD Live & Production (`deploy-live-server` + `deploy-production`)** automatically deploys `main` to **Streamlit Community Cloud** (`https://alzheimer-mri-studio.streamlit.app/`) and verifies the live endpoint, while `deploy-production` enforces **IT Ops** approval on the `production` environment.
 
 ## Quick Start (Local Development)
 

@@ -209,7 +209,7 @@ jobs:
     steps:
       - name: Verify live Streamlit Cloud endpoint
         env:
-          LIVE_APP_URL: ${{ vars.LIVE_APP_URL }}
+          LIVE_APP_URL: ${{ vars.LIVE_APP_URL || 'https://alzheimer-mri-studio.streamlit.app/' }}
         run: |
           if [ -z "$LIVE_APP_URL" ]; then
             echo "LIVE_APP_URL repository variable is not set yet; Streamlit Community Cloud auto-deploys from main."
@@ -235,7 +235,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: production
-      url: http://localhost:8502
+      url: https://alzheimer-mri-studio.streamlit.app/
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
