@@ -12,6 +12,7 @@ from alzheimer_ml.inference import (
     PROJECT_ROOT,
     PredictionTracker,
     discover_class_labels,
+    ensure_model_file,
     get_feature_flag,
     predict_image,
     preprocess_image,
@@ -104,3 +105,32 @@ def test_predict_image_and_tracker() -> None:
     assert snap["total_predictions"] == 1
     assert snap["low_confidence_count"] == 1
     assert snap["class_counts"]["NonDemented"] == 1
+
+
+def test_ensure_model_file_downloads_and_validates_size(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "models" / "alzheimer_final_99.keras"
+
+    def fake_retrieve(url: str, dest: Path) -> tuple[Path, None]:
+        assert url == "https://example.com/model.keras"
+        Path(dest).write_bytes(b"k" * 16)
+        return dest, None
+
+    monkeypatch.setattr("alzheimer_ml.inference.urlretrieve", fake_retrieve)
+    result = ensure_model_file(
+        target,
+        download_url="https://example.com/model.keras",
+        min_bytes=10,
+    )
+    assert result == target
+    assert target.exists()
+
+    bad_target = tmp_path / "models" / "too_small.keras"
+    with pytest.raises(FileNotFoundError, match="smaller than expected"):
+        ensure_model_file(
+            bad_target,
+            download_url="https://example.com/model.keras",
+            min_bytes=1024,
+        )
+    assert not bad_target.exists()

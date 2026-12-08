@@ -34,6 +34,15 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
+for _secret_key in ("MODEL_DOWNLOAD_URL", "APP_ENV", "MODEL_VERSION"):
+    if _secret_key not in os.environ:
+        try:
+            _secret_val = st.secrets.get(_secret_key)
+        except Exception:
+            _secret_val = None
+        if _secret_val:
+            os.environ[_secret_key] = str(_secret_val)
+
 PARAMS = load_params()
 MODEL_PATH = get_model_path(PARAMS)
 IMAGE_SIZE = tuple(PARAMS.get("data", {}).get("image_size", list(DEFAULT_IMAGE_SIZE)))
@@ -321,7 +330,11 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-model, labels, model_error = cached_load_model()
+if MODEL_PATH.exists():
+    model, labels, model_error = cached_load_model()
+else:
+    with st.spinner("Loading AI model weights (first boot download)..."):
+        model, labels, model_error = cached_load_model()
 status_cls = "status-pill" if model_error is None else "status-pill offline"
 status_txt = "Model Ready" if model_error is None else "Model Unavailable"
 

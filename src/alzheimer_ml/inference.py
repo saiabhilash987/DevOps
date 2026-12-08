@@ -8,6 +8,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, BinaryIO, Iterable
+from urllib.request import urlretrieve
 
 import numpy as np
 import yaml
@@ -78,6 +79,56 @@ def discover_class_labels(dataset_root: Path | None = None) -> list[str]:
     return list(DEFAULT_CLASS_LABELS)
 
 
+def get_model_download_url(params: dict[str, Any] | None = None) -> str:
+    """Resolve optional remote download URL for the trained Keras model."""
+    env_url = os.environ.get("MODEL_DOWNLOAD_URL", "").strip()
+    if env_url:
+        return env_url
+    cfg = params if params is not None else load_params()
+    return str(cfg.get("model", {}).get("download_url", "")).strip()
+
+
+def ensure_model_file(
+    target: Path,
+    download_url: str | None = None,
+    min_bytes: int = 1_000_000,
+) -> Path:
+    """Download the model file to `target` if missing and auto-download is enabled."""
+    if target.exists():
+        return target
+
+    auto_enabled = os.environ.get("ALZHEIMER_AUTO_DOWNLOAD", "1").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    url = (download_url if download_url is not None else get_model_download_url()).strip()
+    if not auto_enabled or not url:
+        return target
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_target = target.with_name(f"{target.name}.downloading")
+    try:
+        emit_structured_log("model_download_started", url=url, target=str(target))
+        urlretrieve(url, tmp_target)
+        size = tmp_target.stat().st_size
+        if size < min_bytes:
+            raise ValueError(
+                f"Downloaded file ({size} bytes) is smaller than expected ({min_bytes} bytes)"
+            )
+        tmp_target.replace(target)
+        emit_structured_log("model_download_completed", target=str(target), size_bytes=size)
+    except Exception as exc:
+        if tmp_target.exists():
+            tmp_target.unlink(missing_ok=True)
+        emit_structured_log("model_download_failed", url=url, error=str(exc))
+        raise FileNotFoundError(
+            f"Model not found at {target} and download failed from {url}: {exc}"
+        ) from exc
+    return target
+
+
 def load_tensorflow():
     """Import TensorFlow lazily so unit tests and non-TF environments degrade gracefully."""
     try:
@@ -94,9 +145,16 @@ def load_model_and_labels(model_path: Path | None = None):
     if tf is None:
         return None, labels, error
 
-    target = model_path or get_model_path()
+    default_target = get_model_path()
+    target = model_path or default_target
     if not target.exists():
-        return None, labels, FileNotFoundError(f"Model not found: {target}")
+        if target.name == default_target.name:
+            try:
+                ensure_model_file(target)
+            except FileNotFoundError as exc:
+                return None, labels, exc
+        if not target.exists():
+            return None, labels, FileNotFoundError(f"Model not found: {target}")
 
     model = tf.keras.models.load_model(target)
     output_units = getattr(model.layers[-1], "units", len(labels))
