@@ -12,7 +12,7 @@ TensorFlow (`EfficientNetB0`) deep-learning project for 4-class Alzheimer MRI cl
 
 ## Architecture & Pipeline Flow
 
-1. **Developer** develops on `feat/*` with **SonarLint** in VS Code and opens a Pull Request to `main`.
+1. **Developer** develops on `feature/*` branches with **SonarLint** in VS Code, opens a Pull Request into `dev` (where CI checks & Tester review run), and then promotes `dev` -> `main` via Pull Request.
 2. **CI (`ci-test-and-lint` + `ansible-iac-check`)** automatically runs `ruff`, `pytest --cov` (generating `coverage.xml`), **SonarQube** scan (when `SONAR_TOKEN` is set), and `ansible-playbook --syntax-check`.
 3. **Tester** reviews code + test reports and approves the PR.
 4. **CD Staging (`build-and-push-docker` + `staging-verify`)** builds the immutable **Docker** image, pushes to **GHCR**, deploys to **Staging**, runs **Newman** (Postman collection) and **OWASP ZAP** security scans, and uploads QA/security artifacts.
