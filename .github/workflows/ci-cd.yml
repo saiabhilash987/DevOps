@@ -216,16 +216,29 @@ jobs:
             exit 0
           fi
 
-          # Allow Streamlit Community Cloud webhook time to pick up the main merge and warm up
-          for i in $(seq 1 18); do
-            if curl -fsSL --max-time 15 "$LIVE_APP_URL" >/dev/null; then
-              echo "Live server reachable at $LIVE_APP_URL"
+          # Allow Streamlit Community Cloud webhook time to pick up the main merge and warm up.
+          # Use a cookie jar + browser User-Agent and check /_stcore/health + direct root status
+          # to avoid Streamlit Cloud redirect-loop exit code 47 on bare curl -L calls.
+          HEALTH_URL="${LIVE_APP_URL%/}/_stcore/health"
+          VERIFIED=0
+          for i in $(seq 1 12); do
+            rm -f /tmp/st_cookies
+            HEALTH_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 -A "Mozilla/5.0" -b /tmp/st_cookies -c /tmp/st_cookies -L --max-redirs 10 "$HEALTH_URL") || HEALTH_CODE="000"
+            ROOT_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 -A "Mozilla/5.0" -b /tmp/st_cookies -c /tmp/st_cookies -L --max-redirs 10 "$LIVE_APP_URL") || ROOT_CODE="000"
+            RAW_CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 15 -A "Mozilla/5.0" "$LIVE_APP_URL") || RAW_CODE="000"
+            echo "Attempt ${i}: health=${HEALTH_CODE}, root=${ROOT_CODE}, raw=${RAW_CODE}"
+            if [ "$HEALTH_CODE" = "200" ] || [ "$ROOT_CODE" = "200" ] || [ "$RAW_CODE" = "200" ]; then
+              VERIFIED=1
               break
             fi
             sleep 10
           done
 
-          curl -fsSL --max-time 15 "$LIVE_APP_URL" >/dev/null
+          if [ "$VERIFIED" -ne 1 ]; then
+            echo "Live endpoint check failed (health=${HEALTH_CODE}, root=${ROOT_CODE}, raw=${RAW_CODE})."
+            curl -sSI --max-time 15 -A "Mozilla/5.0" "$LIVE_APP_URL" || true
+            exit 1
+          fi
           echo "### Live Server Verified" >> "$GITHUB_STEP_SUMMARY"
           echo "- Live Application URL: ${LIVE_APP_URL}" >> "$GITHUB_STEP_SUMMARY"
 
